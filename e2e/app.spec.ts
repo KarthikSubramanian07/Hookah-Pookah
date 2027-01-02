@@ -39,6 +39,7 @@ test.describe('calculator', () => {
 
   test('quick spot entry loads a matchup and updates the URL', async ({ page }) => {
     await page.goto('/holdem')
+    await waitDone(page)
     await page.keyboard.press('/')
     await page.keyboard.type('AsAh vs KsKh')
     await page.keyboard.press('Enter')

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import type { Card } from './engine/cards.ts'
 import { formatCard } from './engine/cards.ts'
 import type { VariantId } from './engine/variants.ts'
@@ -118,9 +119,10 @@ export function App() {
       } else if (e.key === '/' && !typing && !target.closest('[data-slot], .picker')) {
         e.preventDefault()
         if (!quickRef.current) {
-          setAdvancedPref(true)
-          requestAnimationFrame(() => quickRef.current?.focus())
-        } else quickRef.current.focus()
+          // Mount the field now: keys typed before a later frame would be lost.
+          flushSync(() => setAdvancedPref(true))
+        }
+        quickRef.current?.focus()
       }
     }
     window.addEventListener('keydown', onKey)
