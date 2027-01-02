@@ -26,6 +26,8 @@ export interface EquityState {
   nextCards: Map<Card, number[] | undefined>
   nextStatus: 'idle' | 'running' | 'done' | 'error'
   nextTotal: number
+  /** Largest standard error among the next-card numbers, 0 while all of them are exact. */
+  nextStdErr: number
   /** Stop the current Monte Carlo run and keep what it has so far. Does nothing before its first update. */
   stop: () => void
   rerun: () => void
@@ -53,6 +55,7 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
   const [nextCards, setNextCards] = useState<Map<Card, number[] | undefined>>(new Map())
   const [nextStatus, setNextStatus] = useState<EquityState['nextStatus']>('idle')
   const [nextTotal, setNextTotal] = useState(0)
+  const [nextStdErr, setNextStdErr] = useState(0)
   const jobs = useRef<{ main?: Job; next?: Job }>({})
   const stopJob = useRef<(() => void) | undefined>(undefined)
 
@@ -110,16 +113,20 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
       const used = usedCards(spot)
       const cards = deckFor(req.variant).filter((c) => !used.has(c))
       setNextTotal(cards.length)
+      setNextStdErr(0)
       setNextStatus('running')
       const collected = new Map<Card, number[] | undefined>()
+      let worstStdErr = 0
       let flushTimer: ReturnType<typeof setTimeout> | undefined
       const flush = () => {
         flushTimer = undefined
         setNextCards(new Map(collected))
+        setNextStdErr(worstStdErr)
       }
       running.next = pool().nextCards(req, cards, {
         onCard: (r) => {
           collected.set(r.card, r.equity)
+          worstStdErr = Math.max(worstStdErr, r.stdErr)
           flushTimer ??= setTimeout(flush, 80)
         },
         onDone: () => {
@@ -158,6 +165,7 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
     nextCards,
     nextStatus,
     nextTotal,
+    nextStdErr,
     stop: () => {
       if (status === 'running') stopJob.current?.()
     },

@@ -1051,6 +1051,8 @@ export interface NextCardResult {
   /** Equity per player once this card lands, or undefined if the card cannot come (all deals blocked). */
   equity: number[] | undefined
   method: 'exact' | 'montecarlo'
+  /** Largest standard error among the players (0 when exact). */
+  stdErr: number
 }
 
 /**
@@ -1089,10 +1091,10 @@ export function nextCardAnalysis(
               timeLimitMs: 2_000,
               seed: rng.nextU32(),
             })
-      result = { card, equity: r.players.map((p) => p.equity), method: r.method }
+      result = { card, equity: r.players.map((p) => p.equity), method: r.method, stdErr: Math.max(...r.players.map((p) => p.stdErr)) }
     } catch (err) {
       if (!(err instanceof EquityInputError)) throw err
-      result = { card, equity: undefined, method: 'exact' }
+      result = { card, equity: undefined, method: 'exact', stdErr: 0 }
     }
     out.push(result)
     opts.onCard?.(result, index, cards.length)

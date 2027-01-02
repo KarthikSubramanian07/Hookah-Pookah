@@ -232,6 +232,20 @@ test.describe('calculator', () => {
     await expect(page.getByRole('heading', { name: 'Which river cards help you?' })).toBeVisible()
   })
 
+  test('sampled next-card numbers say how accurate they are', async ({ page }) => {
+    await page.goto('/holdem?p=AhKh&p=??&p=??&b=Jh7h2c')
+    const numbers = page.locator('.nextcard-cell:not(.is-used)').filter({ hasText: /^\d+$/ })
+    const foot = page.locator('.nextcard .section-foot')
+    await expect(numbers).toHaveCount(47, { timeout: 45_000 })
+    await expect(foot).toHaveText(/These are estimates, accurate to about ±0\.\d points\.$/)
+    await expect(numbers.first()).toHaveAttribute('title', /: \d+% \([+-]\d+\)$/)
+    // Few enough deals to count them all: no margin, and the decimal is back.
+    await page.goto('/holdem?p=AhKh&p=QsQd&b=Jh7h2c')
+    await expect(numbers).toHaveCount(45, { timeout: 45_000 })
+    await expect(foot).not.toContainText('estimates')
+    await expect(numbers.first()).toHaveAttribute('title', /: \d+\.\d% \([+-]\d+\.\d\)$/)
+  })
+
   test('pot odds gives a verdict', async ({ page }) => {
     await page.goto('/holdem?p=AsAh&p=KsKh')
     await waitDone(page)

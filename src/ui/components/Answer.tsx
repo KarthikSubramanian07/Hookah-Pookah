@@ -1,6 +1,6 @@
 import type { PlayerSpot } from '../../state/spot.ts'
 import { playerLabel } from '../../state/spot.ts'
-import { Z95, compact, decimalsFor, duration, int, odds, pct, verdict } from '../format.ts'
+import { Z95, compact, decimalsFor, duration, halfWidthText, int, odds, pct, verdict } from '../format.ts'
 import { PRECISION_HALF_WIDTH, type EquityState, type Precision } from '../useEquity.ts'
 
 interface Props {
@@ -21,7 +21,6 @@ export function Answer({ equity, players, advanced, precision, onPrecision, bloc
   const shown = result && result.players.length === players.length ? result : undefined
   const hero = shown?.players[0]
   const heroDecimals = hero ? Math.min(decimalsFor(shown!, hero.stdErr), 1) : 1
-  const halfWidth = shown && shown.method === 'montecarlo' ? Math.max(...shown.players.map((p) => p.stdErr)) * Z95 * 100 : 0
   const v = hero ? verdict(hero.equity, players.length) : undefined
   const lose = hero ? Math.max(0, 1 - hero.win - hero.tie) : 0
 
@@ -86,7 +85,7 @@ export function Answer({ equity, players, advanced, precision, onPrecision, bloc
                 </span>
               ) : (
                 <span className="method-note is-mc" title={`${compact(shown.samples)} simulated deals in ${duration(shown.elapsedMs)}`}>
-                  {running ? 'Estimating' : 'Estimate'}, accurate to ±{halfWidth.toFixed(halfWidth < 0.1 ? 2 : 1)}%
+                  {running ? 'Estimating' : 'Estimate'}, accurate to ±{halfWidthText(Math.max(...shown.players.map((p) => p.stdErr)))}%
                 </span>
               )
             ) : (
