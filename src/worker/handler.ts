@@ -8,7 +8,7 @@ import {
   prepare,
   runExact,
   runMonteCarlo,
-  summarize,
+  worstStdErr,
 } from '../engine/equity.ts'
 import { Rng } from '../engine/rng.ts'
 import type { FromWorker, ToWorker } from './protocol.ts'
@@ -55,29 +55,26 @@ export function createHandler(post: Post, yieldToLoop: Yield = defaultYield) {
     const maxTrials = request.maxTrials ?? Number.MAX_SAFE_INTEGER
     const target = request.targetStdErr ?? 0
     const seeds = new Rng(request.seed)
+    const slice = { rejections: 0 }
     let raw: RawTotals | undefined
     for (;;) {
-      const slice = runMonteCarlo(prep, planned, {
+      const part = runMonteCarlo(prep, planned, {
         seed: seeds.nextU32(),
         targetStdErr: 0,
         timeLimitMs: sliceMs,
         maxTrials: Math.max(1, Math.min(maxTrials - (raw?.samples ?? 0), Number.MAX_SAFE_INTEGER)),
+        slice,
       })
-      raw = raw ? mergeRaw(raw, slice.raw) : slice.raw
+      raw = raw ? mergeRaw(raw, part.raw) : part.raw
       const elapsedMs = now() - started
-      const snapshot = summarize(prep, raw, 'montecarlo', { progress: 0, done: false, elapsedMs, exactEvals: planned.exactEvals })
-      const worst = Math.max(...snapshot.players.map((p) => p.stdErr))
       const finished =
-        raw.samples >= maxTrials || elapsedMs >= timeLimit || (target > 0 && raw.samples >= 50_000 && worst <= target)
-      if (finished) {
-        post({ type: 'done', id, result: { ...snapshot, progress: 1, done: true } })
-        return
-      }
-      post({ type: 'progress', id, result: snapshot })
+        raw.samples >= maxTrials || elapsedMs >= timeLimit || (target > 0 && raw.samples >= 50_000 && worstStdErr(raw) <= target)
+      post({ type: 'sample', id, raw, done: finished })
+      if (finished) return
       await yieldToLoop()
       if (stopped.has(id) || current !== id) {
         stopped.delete(id)
-        post({ type: 'done', id, result: { ...snapshot, progress: 1, done: true } })
+        post({ type: 'sample', id, raw, done: true })
         return
       }
     }

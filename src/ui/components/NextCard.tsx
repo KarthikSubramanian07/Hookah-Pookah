@@ -5,6 +5,7 @@ import { VARIANTS } from '../../engine/variants.ts'
 import type { PlayerSpot } from '../../state/spot.ts'
 import { playerLabel, playerShortLabel } from '../../state/spot.ts'
 import { cardName } from '../dom.ts'
+import { halfWidthText } from '../format.ts'
 import type { EquityState } from '../useEquity.ts'
 import { SuitGlyph } from './PlayingCard.tsx'
 
@@ -55,6 +56,14 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
     if (eq[who] === Math.max(...eq) && eq[who] > 0) ahead++
   }
   const done = equity.nextStatus === 'done'
+  const sampled = equity.nextStdErr > 0
+  const digits = sampled ? 0 : 1
+  const waiting =
+    equity.nextStatus === 'error'
+      ? `The ${street} cards could not be checked. Change the hand to try again.`
+      : equity.status === 'error' || equity.status === 'invalid'
+        ? 'Appears once your odds are ready.'
+        : `Checking every possible ${street} card…`
 
   return (
     <section className="nextcard" aria-labelledby="nextcard-title">
@@ -75,7 +84,7 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
 
       <p className="nextcard-summary" aria-live="polite">
         {possible === 0 ? (
-          <span className="muted">Checking every possible {street} card…</span>
+          <span className="muted">{waiting}</span>
         ) : (
           <>
             <strong className="is-better mono">{improve}</strong> cards improve {who === 0 ? 'your' : 'their'} chances,{' '}
@@ -119,6 +128,7 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
                       ? 'Y'
                       : owner.replace('Opp ', 'O')
                 : null
+              const shift = delta !== undefined ? `${delta >= 0 ? '+' : '-'}${Math.abs(delta).toFixed(digits)}` : ''
               const pctMark = value !== undefined ? String(Math.round(value * 100)) : null
               return (
                 <button
@@ -133,10 +143,10 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
                     owner
                       ? `${cardName(card)} is already in play. ${ownerMark}`
                       : value !== undefined
-                        ? `${cardName(card)}: ${(value * 100).toFixed(1)}% to win, ${delta! >= 0 ? 'up' : 'down'} ${Math.abs(delta!).toFixed(1)} points. ${pctMark}. Deal it.`
+                        ? `${cardName(card)}: ${(value * 100).toFixed(digits)}% to win, ${delta! >= 0 ? 'up' : 'down'} ${Math.abs(delta!).toFixed(digits)} points. ${pctMark}. Deal it.`
                         : `${cardName(card)}: checking`
                   }
-                  title={value !== undefined ? `${cardName(card)}: ${(value * 100).toFixed(1)}% (${delta! >= 0 ? '+' : ''}${delta!.toFixed(1)})` : undefined}
+                  title={value !== undefined ? `${cardName(card)}: ${(value * 100).toFixed(digits)}% (${shift})` : undefined}
                 >
                   {ownerMark ? <span className="nextcard-owner">{ownerMark}</span> : pctMark ? <span className="mono">{pctMark}</span> : <span className="nextcard-wait" aria-hidden="true" />}
                 </button>
@@ -147,6 +157,7 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
       </div>
       <p className="section-foot">
         Each number is {who === 0 ? 'your' : `${playerLabel(who)}'s`} chance to win if that card comes next. Green helps, red hurts. Tap a card to deal it.
+        {sampled && ` These are estimates, accurate to about ±${halfWidthText(equity.nextStdErr)} points.`}
       </p>
     </section>
   )

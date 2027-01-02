@@ -5,13 +5,15 @@ import { Z95, pct } from '../format.ts'
 interface Props {
   result: EquityUpdate | undefined
   heroLabel: string
+  /** `result` is still the previous hand's answer. */
+  outdated: boolean
 }
 
 /**
  * Break-even check for a call: required equity = call / (pot + call), where pot already includes the bet.
  * Verdicts respect the Monte Carlo interval so a coin flip inside the error bar reads as "too close".
  */
-export function PotOdds({ result, heroLabel }: Props) {
+export function PotOdds({ result, heroLabel, outdated }: Props) {
   const [pot, setPot] = useState('100')
   const [call, setCall] = useState('50')
   const id = useId()
@@ -25,7 +27,8 @@ export function PotOdds({ result, heroLabel }: Props) {
 
   let verdict: { text: string; tone: 'better' | 'worse' | 'even' } | undefined
   if (required !== undefined && hero) {
-    if (hero.equity - margin > required) verdict = { text: 'Calling makes money in the long run', tone: 'better' }
+    if (outdated) verdict = { text: 'Working out this hand…', tone: 'even' }
+    else if (hero.equity - margin > required) verdict = { text: 'Calling makes money in the long run', tone: 'better' }
     else if (hero.equity + margin < required) verdict = { text: 'Calling loses money in the long run', tone: 'worse' }
     else verdict = { text: 'Too close to call', tone: 'even' }
   }

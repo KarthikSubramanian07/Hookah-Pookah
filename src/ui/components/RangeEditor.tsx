@@ -18,6 +18,7 @@ import {
 } from '../../engine/ranges.ts'
 import type { VariantId } from '../../engine/variants.ts'
 import { heat } from '../dom.ts'
+import { rangePresets } from '../rangePresets.ts'
 import { PlayingCard } from './PlayingCard.tsx'
 
 interface Props {
@@ -35,17 +36,6 @@ interface Props {
 }
 
 const BRUSHES = [1, 0.75, 0.5, 0.25]
-
-const PRESETS: { label: string; text: string }[] = [
-  { label: 'Top 5%', text: '5%' },
-  { label: '10%', text: '10%' },
-  { label: '20%', text: '20%' },
-  { label: '35%', text: '35%' },
-  { label: 'Pairs', text: '22+' },
-  { label: 'Broadway', text: 'TT+, ATs+, KTs+, QTs+, JTs, ATo+, KTo+, QTo+, JTo' },
-  { label: 'Suited connectors', text: 'T9s-54s' },
-  { label: 'Any two', text: 'random' },
-]
 
 type Aggregate = { equity: number; probability: number }
 
@@ -321,7 +311,7 @@ export function RangeEditor({ variant, text, ranking, issues, blocked, breakdown
       </div>
 
       <div className="range-presets" role="group" aria-label="Presets">
-        {PRESETS.map((p) => (
+        {rangePresets(variant).map((p) => (
           <button key={p.label} type="button" className="chip" onClick={() => onText(p.text)}>
             {p.label}
           </button>

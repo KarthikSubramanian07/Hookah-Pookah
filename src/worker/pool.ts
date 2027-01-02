@@ -14,6 +14,7 @@ import {
   type EquityResult,
   type NextCardResult,
   type Prepared,
+  RARELY_DEALT,
   type RawTotals,
   mergeRaw,
   prepare,
@@ -59,6 +60,8 @@ export interface Job {
 }
 
 const MIN_TRIALS = 50_000
+/** With fewer trials than this the standard error itself is a guess, so there is no estimate to show. */
+const MIN_SHOWN_TRIALS = 100
 
 export class EquityPool {
   private workers: WorkerLike[] = []
@@ -111,7 +114,6 @@ export class EquityPool {
 
     const snapshots = new Map<number, RawTotals>()
     const doneShards = new Set<number>()
-    let method: 'exact' | 'montecarlo' | undefined
     let exactEvals = 0
     const used: number[] = []
     const baseSeed = opts.seed ?? (Math.random() * 2 ** 32) >>> 0
@@ -138,26 +140,25 @@ export class EquityPool {
       if (finished || msg.id !== id) return
       switch (msg.type) {
         case 'plan':
-          method = msg.method
           exactEvals = msg.exactEvals
-          if (method === 'montecarlo') {
+          if (msg.method === 'montecarlo') {
             this.busy.set(worker, { job: id, mode: 'montecarlo' })
             for (let i = 1; i < this.size; i++) start(i, true)
           }
           return
         case 'progress':
         case 'done': {
-          if (method !== 'montecarlo') {
-            const update = { ...msg.result, elapsedMs: now() - started, shards: 1 }
-            if (msg.type === 'done') {
-              this.busy.delete(worker)
-              finish()
-              handlers.onDone(update)
-            } else handlers.onUpdate?.(update)
-            return
-          }
-          snapshots.set(worker, msg.result.raw)
+          const update = { ...msg.result, elapsedMs: now() - started, shards: 1 }
           if (msg.type === 'done') {
+            this.busy.delete(worker)
+            finish()
+            handlers.onDone(update)
+          } else handlers.onUpdate?.(update)
+          return
+        }
+        case 'sample': {
+          snapshots.set(worker, msg.raw)
+          if (msg.done) {
             this.busy.delete(worker)
             doneShards.add(worker)
           }
@@ -166,8 +167,9 @@ export class EquityPool {
           const timedOut = merged.elapsedMs >= opts.timeLimitMs
           if (converged || timedOut || doneShards.size === used.length) {
             finish()
-            handlers.onDone({ ...merged, progress: 1, done: true })
-          } else handlers.onUpdate?.(merged)
+            if (merged.samples < MIN_SHOWN_TRIALS) handlers.onError(RARELY_DEALT, true)
+            else handlers.onDone({ ...merged, progress: 1, done: true })
+          } else if (merged.samples >= MIN_SHOWN_TRIALS) handlers.onUpdate?.(merged)
           return
         }
         case 'error':

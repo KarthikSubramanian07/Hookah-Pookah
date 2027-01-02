@@ -852,6 +852,12 @@ export interface MonteCarloOptions {
   seed?: number
   onProgress?: ProgressFn
   progressEveryMs?: number
+  /**
+   * Set when this run is one short slice of a longer one. The time limit then also applies between
+   * attempts at dealing overlapping ranges, so a slice can end with any number of trials, even none,
+   * and the run of rejected attempts carries over to the next slice through this object.
+   */
+  slice?: { rejections: number }
 }
 
 class WeightedSampler {
@@ -887,6 +893,7 @@ class WeightedSampler {
 }
 
 const MAX_CONSECUTIVE_REJECTIONS = 2_000_000
+export const RARELY_DEALT = 'These ranges almost never fit together; narrow them or use fewer overlapping ranges'
 
 export function runMonteCarlo(prep: Prepared, planned: Plan, opts: MonteCarloOptions = {}): EquityResult {
   const start = now()
@@ -932,18 +939,22 @@ export function runMonteCarlo(prep: Prepared, planned: Plan, opts: MonteCarloOpt
   let lastReport = start
   let done = false
   let progress = 0
+  const slice = opts.slice
+  let rejections = slice?.rejections ?? 0
+  let attempts = 0
 
   while (!done) {
     const batch = 4096
-    for (let b = 0; b < batch; b++) {
+    trials: for (let b = 0; b < batch; b++) {
       // 1. Range players.
       if (k > 0) {
         if (jointSampler) {
           const j = jointSampler.sample(rng)
           for (let r = 0; r < k; r++) chosen[r] = planned.joint!.combos[j * k + r]
         } else {
-          let rejections = 0
           for (;;) {
+            // Stopping between attempts drops no finished deal, so the accepted ones stay unbiased.
+            if (slice && (++attempts & 1023) === 0 && now() - start >= timeLimit) break trials
             epoch++
             let ok = true
             for (let r = 0; r < k && ok; r++) {
@@ -955,9 +966,12 @@ export function runMonteCarlo(prep: Prepared, planned: Plan, opts: MonteCarloOpt
                 stamp[cards[i]] = epoch
               }
             }
-            if (ok) break
+            if (ok) {
+              rejections = 0
+              break
+            }
             if (++rejections > MAX_CONSECUTIVE_REJECTIONS) {
-              throw new EquityInputError('These ranges almost never fit together; narrow them or use fewer overlapping ranges')
+              throw new EquityInputError(RARELY_DEALT)
             }
           }
         }
@@ -1011,6 +1025,7 @@ export function runMonteCarlo(prep: Prepared, planned: Plan, opts: MonteCarloOpt
       opts.onProgress(table.result('montecarlo', start, progress, false, planned.exactEvals))
     }
   }
+  if (slice) slice.rejections = rejections
   return table.result('montecarlo', start, 1, true, planned.exactEvals)
 }
 
@@ -1036,6 +1051,8 @@ export interface NextCardResult {
   /** Equity per player once this card lands, or undefined if the card cannot come (all deals blocked). */
   equity: number[] | undefined
   method: 'exact' | 'montecarlo'
+  /** Largest standard error among the players (0 when exact). */
+  stdErr: number
 }
 
 /**
@@ -1074,10 +1091,10 @@ export function nextCardAnalysis(
               timeLimitMs: 2_000,
               seed: rng.nextU32(),
             })
-      result = { card, equity: r.players.map((p) => p.equity), method: r.method }
+      result = { card, equity: r.players.map((p) => p.equity), method: r.method, stdErr: Math.max(...r.players.map((p) => p.stdErr)) }
     } catch (err) {
       if (!(err instanceof EquityInputError)) throw err
-      result = { card, equity: undefined, method: 'exact' }
+      result = { card, equity: undefined, method: 'exact', stdErr: 0 }
     }
     out.push(result)
     opts.onCard?.(result, index, cards.length)

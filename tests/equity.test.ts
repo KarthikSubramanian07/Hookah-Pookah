@@ -168,6 +168,25 @@ describe('Monte Carlo', () => {
     mc.players.forEach((p, k) => expect(Math.abs(p.equity - exact.players[k].equity)).toBeLessThan(4 * p.stdErr))
   })
 
+  it('stays unbiased when rejection sampling is cut into tiny slices', () => {
+    const tight = R('TT+,AKs')
+    const prep = prepare({ variant: 'holdem', players: [tight, tight, tight, C('KcQc')], board: parseCards('Kh7h2c8d4s') })
+    const exact = runExact(prep, plan(prep, { method: 'exact' }))
+    const rejection = plan(prep, { method: 'montecarlo', jointCap: 10 })
+    const seeds = new Rng(11)
+    const slice = { rejections: 0 }
+    let raw = emptyRaw(prep)
+    const sizes = new Set<number>()
+    while (raw.samples < 60_000) {
+      const part = runMonteCarlo(prep, rejection, { seed: seeds.nextU32(), timeLimitMs: 0, targetStdErr: 0, slice })
+      sizes.add(part.samples)
+      raw = mergeRaw(raw, part.raw)
+    }
+    expect(Math.max(...sizes)).toBeLessThan(1024)
+    const mc = summarize(prep, raw, 'montecarlo', { progress: 1, done: true, elapsedMs: 0, exactEvals: 0 })
+    mc.players.forEach((p, k) => expect(Math.abs(p.equity - exact.players[k].equity)).toBeLessThan(4 * p.stdErr))
+  })
+
   it('is reproducible with a seed and stops at the target precision', () => {
     const req: EquityRequest = { variant: 'holdem', players: [C('AhKh'), {}], seed: 7, targetStdErr: 0.004, method: 'montecarlo' }
     const a = calculateEquity(req)

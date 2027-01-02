@@ -39,6 +39,7 @@ test.describe('calculator', () => {
 
   test('quick spot entry loads a matchup and updates the URL', async ({ page }) => {
     await page.goto('/holdem')
+    await waitDone(page)
     await page.keyboard.press('/')
     await page.keyboard.type('AsAh vs KsKh')
     await page.keyboard.press('Enter')
@@ -105,6 +106,61 @@ test.describe('calculator', () => {
     expect(Math.abs(value - 41.43)).toBeLessThan(0.3)
     await page.getByRole('switch', { name: /Advanced/ }).check()
     await expect(page.locator('.answer-bar-ci').first()).toBeVisible()
+  })
+
+  test('Stop never passes the previous hand off as the answer to the new one', async ({ page }) => {
+    await page.goto('/holdem?p=AhKh&p=??&p=??&p=??')
+    await waitDone(page)
+    await page.getByRole('switch', { name: /Advanced/ }).check()
+    await page.getByRole('button', { name: '±0.02%' }).click()
+    await page.locator('#quick').fill('7c2d vs random vs random vs random')
+    // Press Stop the instant it is offered for the new hand, in the page so no frame is missed.
+    await page.evaluate(() => {
+      let changed = false
+      const timer = setInterval(() => {
+        if (!changed) changed = document.querySelector<HTMLElement>('.answer')!.dataset.state === 'running' && location.search.includes('7c2d')
+        const stop = document.querySelector<HTMLButtonElement>('.answer-meta button')
+        if (!changed || !stop) return
+        clearInterval(timer)
+        stop.click()
+      }, 1)
+    })
+    await page.locator('#quick').press('Enter')
+    await expect(page).toHaveURL(/p=7c2d/)
+    await waitDone(page)
+    await expect(methodNote(page)).toHaveText(/^Estimate, accurate to/)
+    // 7-2 offsuit against three random hands wins about 14%; the previous hand won about 41%.
+    const value = Number((await page.locator('.answer-big').textContent())!.replace('%', ''))
+    expect(Math.abs(value - 14.3)).toBeLessThan(3)
+  })
+
+  test('a slow exact hand shows no number until every deal is counted', async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen = new Set<string>()
+      Object.assign(window, { seen })
+      const note = () => {
+        const text = (selector: string) => document.querySelector(selector)?.textContent ?? ''
+        const answer = document.querySelector<HTMLElement>('.answer')
+        if (answer) seen.add([answer.dataset.state, text('.answer-big'), text('.method-note'), text('.potodds-verdict')].join(' / '))
+        requestAnimationFrame(note)
+      }
+      note()
+    })
+    await page.goto('/holdem?p=AhKh&p=??&p=??&b=Jh7h2cQd')
+    await waitDone(page)
+    await expect(page.locator('.answer-big')).toHaveText('47.0%')
+    const running = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen].filter((s) => s.startsWith('running')))
+    expect(running).toContain('running / ·· / Checking every possible deal… / ')
+    expect(running.filter((s) => /\d%|Exact/.test(s))).toEqual([])
+  })
+
+  test('stopping early on the flop still checks the next cards', async ({ page }) => {
+    await page.goto('/holdem?p=AhKh&p=??&p=??&p=??&b=Jh7h2c')
+    await page.getByRole('switch', { name: /Advanced/ }).check()
+    await page.getByRole('button', { name: '±0.02%' }).click()
+    await page.locator('.answer-meta').getByRole('button', { name: 'Stop' }).click()
+    await waitDone(page)
+    await expect(page.locator('.nextcard-cell:not(.is-used)').filter({ hasText: /^\d+$/ })).toHaveCount(47, { timeout: 30_000 })
   })
 
   test('switching games keeps clean routes and history', async ({ page }) => {
@@ -175,6 +231,20 @@ test.describe('calculator', () => {
     await expect(page).toHaveURL(/b=Jh7h2cTh/)
     await waitDone(page)
     await expect(page.getByRole('heading', { name: 'Which river cards help you?' })).toBeVisible()
+  })
+
+  test('sampled next-card numbers say how accurate they are', async ({ page }) => {
+    await page.goto('/holdem?p=AhKh&p=??&p=??&b=Jh7h2c')
+    const numbers = page.locator('.nextcard-cell:not(.is-used)').filter({ hasText: /^\d+$/ })
+    const foot = page.locator('.nextcard .section-foot')
+    await expect(numbers).toHaveCount(47, { timeout: 45_000 })
+    await expect(foot).toHaveText(/These are estimates, accurate to about ±0\.\d points\.$/)
+    await expect(numbers.first()).toHaveAttribute('title', /: \d+% \([+-]\d+\)$/)
+    // Few enough deals to count them all: no margin, and the decimal is back.
+    await page.goto('/holdem?p=AhKh&p=QsQd&b=Jh7h2c')
+    await expect(numbers).toHaveCount(45, { timeout: 45_000 })
+    await expect(foot).not.toContainText('estimates')
+    await expect(numbers.first()).toHaveAttribute('title', /: \d+\.\d% \([+-]\d+\.\d\)$/)
   })
 
   test('pot odds gives a verdict', async ({ page }) => {

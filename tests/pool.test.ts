@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseCards } from '../src/engine/cards.ts'
-import { type EquityRequest, calculateEquity } from '../src/engine/equity.ts'
+import { type EquityRequest, calculateEquity, plan, prepare, runMonteCarlo } from '../src/engine/equity.ts'
 import { comboFromKey, parseRange } from '../src/engine/ranges.ts'
 import { createHandler } from '../src/worker/handler.ts'
 import { EquityPool, type EquityUpdate, type WorkerLike, defaultPoolSize } from '../src/worker/pool.ts'
@@ -131,6 +131,63 @@ describe('EquityPool', () => {
     const turn = parseCards('Th')[0]
     const direct = calculateEquity({ ...request, board: [...request.board!, turn] })
     expect(cards.get(turn)).toBeCloseTo(direct.players[0].equity, 12)
+  })
+
+  const crowd = (players: number, text: string): EquityRequest => {
+    const range = [...parseRange(text).combos].map(([k, w]) => ({ cards: comboFromKey(k), weight: w }))
+    return { variant: 'holdem', players: Array.from({ length: players }, () => ({ range })) }
+  }
+
+  it('hears stop within a slice even when crowded ranges are rarely dealt', async () => {
+    const posted: FromWorker[] = []
+    let stoppedAfter = 0
+    const started = performance.now()
+    const handle = createHandler((msg) => posted.push(msg), async () => {
+      if (stoppedAfter) return
+      stoppedAfter = performance.now() - started
+      void handle({ type: 'stop', id: 1 })
+    })
+    await handle({ type: 'equity', id: 1, request: { ...crowd(9, 'TT+'), seed: 1, timeLimitMs: 60_000 }, announcePlan: true })
+    expect(posted.at(-1)).toMatchObject({ type: 'sample', done: true })
+    // One batch of accepted deals here takes about seven seconds.
+    expect(stoppedAfter).toBeLessThan(2_000)
+  })
+
+  it('still explains ranges that can practically never be dealt', async () => {
+    const { pool } = makePool(1)
+    await expect(run(pool, crowd(10, 'TT+'), 1e-9)).rejects.toThrow(/almost never fit/)
+  })
+
+  it('publishes nothing until there are enough trials for an error bar', async () => {
+    const worker: WorkerLike = { postMessage: () => {}, terminate: () => {}, onmessage: null, onerror: null }
+    const pool = new EquityPool(() => worker, 1)
+    const request = crowd(2, 'QQ+')
+    const prep = prepare(request)
+    const planned = plan(prep, { method: 'montecarlo' })
+    const raw = runMonteCarlo(prep, planned, { seed: 1, maxTrials: 1, targetStdErr: 0 }).raw
+    const events: string[] = []
+    const opts = { targetStdErr: 1e-9, timeLimitMs: 60_000 }
+    const handlers = {
+      onUpdate: (r: EquityUpdate) => events.push(`update ${r.samples}`),
+      onDone: (r: EquityUpdate) => events.push(`done ${r.samples}`),
+      onError: (message: string) => events.push(message),
+    }
+    const send = (id: number, samples: number, done: boolean) => worker.onmessage!({ data: { type: 'sample', id, raw: { ...raw, samples }, done } })
+    const plannedMsg = (id: number) => worker.onmessage!({ data: { type: 'plan', id, method: 'montecarlo', exactEvals: Infinity } })
+
+    pool.run(request, opts, handlers)
+    plannedMsg(1)
+    send(1, 0, false)
+    send(1, 99, false)
+    send(1, 100, false)
+    send(1, 120, true)
+    expect(events).toEqual(['update 100', 'done 120'])
+
+    events.length = 0
+    pool.run(request, opts, handlers)
+    plannedMsg(2)
+    send(2, 3, true)
+    expect(events).toEqual([expect.stringMatching(/almost never fit/)])
   })
 
   it('sizes the pool sensibly', () => {
