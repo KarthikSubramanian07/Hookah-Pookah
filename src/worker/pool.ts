@@ -111,7 +111,6 @@ export class EquityPool {
 
     const snapshots = new Map<number, RawTotals>()
     const doneShards = new Set<number>()
-    let method: 'exact' | 'montecarlo' | undefined
     let exactEvals = 0
     const used: number[] = []
     const baseSeed = opts.seed ?? (Math.random() * 2 ** 32) >>> 0
@@ -138,26 +137,25 @@ export class EquityPool {
       if (finished || msg.id !== id) return
       switch (msg.type) {
         case 'plan':
-          method = msg.method
           exactEvals = msg.exactEvals
-          if (method === 'montecarlo') {
+          if (msg.method === 'montecarlo') {
             this.busy.set(worker, { job: id, mode: 'montecarlo' })
             for (let i = 1; i < this.size; i++) start(i, true)
           }
           return
         case 'progress':
         case 'done': {
-          if (method !== 'montecarlo') {
-            const update = { ...msg.result, elapsedMs: now() - started, shards: 1 }
-            if (msg.type === 'done') {
-              this.busy.delete(worker)
-              finish()
-              handlers.onDone(update)
-            } else handlers.onUpdate?.(update)
-            return
-          }
-          snapshots.set(worker, msg.result.raw)
+          const update = { ...msg.result, elapsedMs: now() - started, shards: 1 }
           if (msg.type === 'done') {
+            this.busy.delete(worker)
+            finish()
+            handlers.onDone(update)
+          } else handlers.onUpdate?.(update)
+          return
+        }
+        case 'sample': {
+          snapshots.set(worker, msg.raw)
+          if (msg.done) {
             this.busy.delete(worker)
             doneShards.add(worker)
           }

@@ -8,7 +8,7 @@ import {
   prepare,
   runExact,
   runMonteCarlo,
-  summarize,
+  worstStdErr,
 } from '../engine/equity.ts'
 import { Rng } from '../engine/rng.ts'
 import type { FromWorker, ToWorker } from './protocol.ts'
@@ -65,19 +65,14 @@ export function createHandler(post: Post, yieldToLoop: Yield = defaultYield) {
       })
       raw = raw ? mergeRaw(raw, slice.raw) : slice.raw
       const elapsedMs = now() - started
-      const snapshot = summarize(prep, raw, 'montecarlo', { progress: 0, done: false, elapsedMs, exactEvals: planned.exactEvals })
-      const worst = Math.max(...snapshot.players.map((p) => p.stdErr))
       const finished =
-        raw.samples >= maxTrials || elapsedMs >= timeLimit || (target > 0 && raw.samples >= 50_000 && worst <= target)
-      if (finished) {
-        post({ type: 'done', id, result: { ...snapshot, progress: 1, done: true } })
-        return
-      }
-      post({ type: 'progress', id, result: snapshot })
+        raw.samples >= maxTrials || elapsedMs >= timeLimit || (target > 0 && raw.samples >= 50_000 && worstStdErr(raw) <= target)
+      post({ type: 'sample', id, raw, done: finished })
+      if (finished) return
       await yieldToLoop()
       if (stopped.has(id) || current !== id) {
         stopped.delete(id)
-        post({ type: 'done', id, result: { ...snapshot, progress: 1, done: true } })
+        post({ type: 'sample', id, raw, done: true })
         return
       }
     }
