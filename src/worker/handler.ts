@@ -55,15 +55,17 @@ export function createHandler(post: Post, yieldToLoop: Yield = defaultYield) {
     const maxTrials = request.maxTrials ?? Number.MAX_SAFE_INTEGER
     const target = request.targetStdErr ?? 0
     const seeds = new Rng(request.seed)
+    const slice = { rejections: 0 }
     let raw: RawTotals | undefined
     for (;;) {
-      const slice = runMonteCarlo(prep, planned, {
+      const part = runMonteCarlo(prep, planned, {
         seed: seeds.nextU32(),
         targetStdErr: 0,
         timeLimitMs: sliceMs,
         maxTrials: Math.max(1, Math.min(maxTrials - (raw?.samples ?? 0), Number.MAX_SAFE_INTEGER)),
+        slice,
       })
-      raw = raw ? mergeRaw(raw, slice.raw) : slice.raw
+      raw = raw ? mergeRaw(raw, part.raw) : part.raw
       const elapsedMs = now() - started
       const finished =
         raw.samples >= maxTrials || elapsedMs >= timeLimit || (target > 0 && raw.samples >= 50_000 && worstStdErr(raw) <= target)

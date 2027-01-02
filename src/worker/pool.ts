@@ -14,6 +14,7 @@ import {
   type EquityResult,
   type NextCardResult,
   type Prepared,
+  RARELY_DEALT,
   type RawTotals,
   mergeRaw,
   prepare,
@@ -59,6 +60,8 @@ export interface Job {
 }
 
 const MIN_TRIALS = 50_000
+/** With fewer trials than this the standard error itself is a guess, so there is no estimate to show. */
+const MIN_SHOWN_TRIALS = 100
 
 export class EquityPool {
   private workers: WorkerLike[] = []
@@ -164,8 +167,9 @@ export class EquityPool {
           const timedOut = merged.elapsedMs >= opts.timeLimitMs
           if (converged || timedOut || doneShards.size === used.length) {
             finish()
-            handlers.onDone({ ...merged, progress: 1, done: true })
-          } else handlers.onUpdate?.(merged)
+            if (merged.samples < MIN_SHOWN_TRIALS) handlers.onError(RARELY_DEALT, true)
+            else handlers.onDone({ ...merged, progress: 1, done: true })
+          } else if (merged.samples >= MIN_SHOWN_TRIALS) handlers.onUpdate?.(merged)
           return
         }
         case 'error':
