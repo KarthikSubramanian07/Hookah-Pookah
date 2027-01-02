@@ -430,7 +430,7 @@ export function App() {
               if (slot >= 0) act({ type: 'card', ref: { kind: 'board', slot }, card })
             }}
           />
-          <PotOdds result={result} heroLabel={playerLabel(0)} />
+          <PotOdds result={result} heroLabel={playerLabel(0)} outdated={stale && equity.live?.method !== 'montecarlo'} />
         </div>
       </main>
 

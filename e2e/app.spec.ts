@@ -133,6 +133,26 @@ test.describe('calculator', () => {
     expect(Math.abs(value - 14.3)).toBeLessThan(3)
   })
 
+  test('a slow exact hand shows no number until every deal is counted', async ({ page }) => {
+    await page.addInitScript(() => {
+      const seen = new Set<string>()
+      Object.assign(window, { seen })
+      const note = () => {
+        const text = (selector: string) => document.querySelector(selector)?.textContent ?? ''
+        const answer = document.querySelector<HTMLElement>('.answer')
+        if (answer) seen.add([answer.dataset.state, text('.answer-big'), text('.method-note'), text('.potodds-verdict')].join(' / '))
+        requestAnimationFrame(note)
+      }
+      note()
+    })
+    await page.goto('/holdem?p=AhKh&p=??&p=??&b=Jh7h2cQd')
+    await waitDone(page)
+    await expect(page.locator('.answer-big')).toHaveText('47.0%')
+    const running = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen].filter((s) => s.startsWith('running')))
+    expect(running).toContain('running / ·· / Checking every possible deal… / ')
+    expect(running.filter((s) => /\d%|Exact/.test(s))).toEqual([])
+  })
+
   test('stopping early on the flop still checks the next cards', async ({ page }) => {
     await page.goto('/holdem?p=AhKh&p=??&p=??&p=??&b=Jh7h2c')
     await page.getByRole('switch', { name: /Advanced/ }).check()

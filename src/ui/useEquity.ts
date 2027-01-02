@@ -84,8 +84,10 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
         { targetStdErr, timeLimitMs: TIME_LIMIT_MS },
         {
           onUpdate: (r) => {
-            latest = r
             setLive({ method: r.method, progress: r.progress })
+            // Enumeration visits deals in deck order, so a partial exact total is skewed, not just imprecise.
+            if (r.method === 'exact') return
+            latest = r
             setResult(r)
           },
           onDone: (r) => {

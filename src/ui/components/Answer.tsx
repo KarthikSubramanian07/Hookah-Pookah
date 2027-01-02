@@ -79,7 +79,7 @@ export function Answer({ equity, players, advanced, precision, onPrecision, bloc
           )}
 
           <div className="answer-meta">
-            {shown && (!running || equity.live) ? (
+            {shown && (!running || equity.live?.method === 'montecarlo') ? (
               shown.method === 'exact' ? (
                 <span className="method-note is-exact" title={`${int(shown.samples)} deals enumerated in ${duration(shown.elapsedMs)}`}>
                   Exact: every possible deal was checked
@@ -90,7 +90,7 @@ export function Answer({ equity, players, advanced, precision, onPrecision, bloc
                 </span>
               )
             ) : (
-              <span className="method-note">Calculating…</span>
+              <span className="method-note">{equity.live ? 'Checking every possible deal…' : 'Calculating…'}</span>
             )}
             {running && equity.live?.method === 'montecarlo' && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={equity.stop}>
