@@ -107,6 +107,41 @@ test.describe('calculator', () => {
     await expect(page.locator('.answer-bar-ci').first()).toBeVisible()
   })
 
+  test('Stop never passes the previous hand off as the answer to the new one', async ({ page }) => {
+    await page.goto('/holdem?p=AhKh&p=??&p=??&p=??')
+    await waitDone(page)
+    await page.getByRole('switch', { name: /Advanced/ }).check()
+    await page.getByRole('button', { name: '±0.02%' }).click()
+    await page.locator('#quick').fill('7c2d vs random vs random vs random')
+    // Press Stop the instant it is offered for the new hand, in the page so no frame is missed.
+    await page.evaluate(() => {
+      let changed = false
+      const timer = setInterval(() => {
+        if (!changed) changed = document.querySelector<HTMLElement>('.answer')!.dataset.state === 'running' && location.search.includes('7c2d')
+        const stop = document.querySelector<HTMLButtonElement>('.answer-meta button')
+        if (!changed || !stop) return
+        clearInterval(timer)
+        stop.click()
+      }, 1)
+    })
+    await page.locator('#quick').press('Enter')
+    await expect(page).toHaveURL(/p=7c2d/)
+    await waitDone(page)
+    await expect(methodNote(page)).toHaveText(/^Estimate, accurate to/)
+    // 7-2 offsuit against three random hands wins about 14%; the previous hand won about 41%.
+    const value = Number((await page.locator('.answer-big').textContent())!.replace('%', ''))
+    expect(Math.abs(value - 14.3)).toBeLessThan(3)
+  })
+
+  test('stopping early on the flop still checks the next cards', async ({ page }) => {
+    await page.goto('/holdem?p=AhKh&p=??&p=??&p=??&b=Jh7h2c')
+    await page.getByRole('switch', { name: /Advanced/ }).check()
+    await page.getByRole('button', { name: '±0.02%' }).click()
+    await page.locator('.answer-meta').getByRole('button', { name: 'Stop' }).click()
+    await waitDone(page)
+    await expect(page.locator('.nextcard-cell:not(.is-used)').filter({ hasText: /^\d+$/ })).toHaveCount(47, { timeout: 30_000 })
+  })
+
   test('switching games keeps clean routes and history', async ({ page }) => {
     await page.goto('/holdem')
     await waitDone(page)

@@ -79,7 +79,7 @@ export function Answer({ equity, players, advanced, precision, onPrecision, bloc
           )}
 
           <div className="answer-meta">
-            {shown ? (
+            {shown && (!running || equity.live) ? (
               shown.method === 'exact' ? (
                 <span className="method-note is-exact" title={`${int(shown.samples)} deals enumerated in ${duration(shown.elapsedMs)}`}>
                   Exact: every possible deal was checked
@@ -92,13 +92,13 @@ export function Answer({ equity, players, advanced, precision, onPrecision, bloc
             ) : (
               <span className="method-note">Calculating…</span>
             )}
-            {running && shown?.method === 'montecarlo' && (
+            {running && equity.live?.method === 'montecarlo' && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={equity.stop}>
                 Stop
               </button>
             )}
             <span className="progress" aria-hidden="true">
-              <span className="progress-fill" style={{ transform: `scaleX(${running ? (shown?.progress ?? 0.05) : status === 'done' ? 1 : 0})` }} data-running={running} />
+              <span className="progress-fill" style={{ transform: `scaleX(${running ? (equity.live?.progress ?? 0.05) : status === 'done' ? 1 : 0})` }} data-running={running} />
             </span>
           </div>
 

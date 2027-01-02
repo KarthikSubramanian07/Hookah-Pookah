@@ -12,16 +12,21 @@ export type Precision = 'fast' | 'standard' | 'fine'
 export const PRECISION_HALF_WIDTH: Record<Precision, number> = { fast: 0.5, standard: 0.1, fine: 0.02 }
 const Z95 = 1.959964
 
+export type LiveJob = Pick<EquityUpdate, 'method' | 'progress'>
+
 export interface EquityState {
   compiled: CompiledSpot
   status: 'idle' | 'running' | 'done' | 'error' | 'invalid'
+  /** While running this stays the previous spot's answer until the current job has one of its own. */
   result?: EquityUpdate
+  /** What the current job last reported; undefined until its first update. */
+  live?: LiveJob
   error?: string
   /** Hero-perspective next-card equities by card, for flop and turn spots. */
   nextCards: Map<Card, number[] | undefined>
   nextStatus: 'idle' | 'running' | 'done' | 'error'
   nextTotal: number
-  /** Stop the current Monte Carlo run and keep what it has so far. */
+  /** Stop the current Monte Carlo run and keep what it has so far. Does nothing before its first update. */
   stop: () => void
   rerun: () => void
 }
@@ -43,12 +48,13 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
   const [runKey, setRunKey] = useState(0)
   const [status, setStatus] = useState<EquityState['status']>('idle')
   const [result, setResult] = useState<EquityUpdate>()
+  const [live, setLive] = useState<LiveJob>()
   const [error, setError] = useState<string>()
   const [nextCards, setNextCards] = useState<Map<Card, number[] | undefined>>(new Map())
   const [nextStatus, setNextStatus] = useState<EquityState['nextStatus']>('idle')
   const [nextTotal, setNextTotal] = useState(0)
   const jobs = useRef<{ main?: Job; next?: Job }>({})
-  const latest = useRef<EquityUpdate | undefined>(undefined)
+  const stopJob = useRef<(() => void) | undefined>(undefined)
 
   const requestKey = compiled.request ? JSON.stringify(compiled.request) : ''
 
@@ -56,6 +62,7 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
     const running = jobs.current
     running.main?.cancel()
     running.next?.cancel()
+    setLive(undefined)
     const request = compiled.request
     if (!request) {
       setStatus('invalid')
@@ -69,6 +76,7 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
     setNextCards(new Map())
     setNextStatus('idle')
 
+    let latest: EquityUpdate | undefined
     const timer = setTimeout(() => {
       const targetStdErr = PRECISION_HALF_WIDTH[precision] / 100 / Z95
       running.main = pool().run(
@@ -76,11 +84,11 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
         { targetStdErr, timeLimitMs: TIME_LIMIT_MS },
         {
           onUpdate: (r) => {
-            latest.current = r
+            latest = r
+            setLive({ method: r.method, progress: r.progress })
             setResult(r)
           },
           onDone: (r) => {
-            latest.current = r
             setResult(r)
             setStatus('done')
             startNextCards(request)
@@ -121,7 +129,16 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
       })
     }
 
+    stopJob.current = () => {
+      if (!latest) return
+      running.main?.cancel()
+      setResult({ ...latest, done: true, progress: 1 })
+      setStatus('done')
+      startNextCards(request)
+    }
+
     return () => {
+      stopJob.current = undefined
       clearTimeout(timer)
       running.main?.cancel()
       running.next?.cancel()
@@ -134,15 +151,13 @@ export function useEquity(spot: Spot, precision: Precision): EquityState {
     compiled,
     status,
     result,
+    live,
     error,
     nextCards,
     nextStatus,
     nextTotal,
     stop: () => {
-      if (status !== 'running') return
-      jobs.current.main?.cancel()
-      if (latest.current) setResult({ ...latest.current, done: true, progress: 1 })
-      setStatus('done')
+      if (status === 'running') stopJob.current?.()
     },
     rerun: () => setRunKey((k) => k + 1),
   }

@@ -55,6 +55,12 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
     if (eq[who] === Math.max(...eq) && eq[who] > 0) ahead++
   }
   const done = equity.nextStatus === 'done'
+  const waiting =
+    equity.nextStatus === 'error'
+      ? `The ${street} cards could not be checked. Change the hand to try again.`
+      : equity.status === 'error' || equity.status === 'invalid'
+        ? 'Appears once your odds are ready.'
+        : `Checking every possible ${street} card…`
 
   return (
     <section className="nextcard" aria-labelledby="nextcard-title">
@@ -75,7 +81,7 @@ export function NextCard({ variant, boardLength, players, equity, used, advanced
 
       <p className="nextcard-summary" aria-live="polite">
         {possible === 0 ? (
-          <span className="muted">Checking every possible {street} card…</span>
+          <span className="muted">{waiting}</span>
         ) : (
           <>
             <strong className="is-better mono">{improve}</strong> cards improve {who === 0 ? 'your' : 'their'} chances,{' '}
