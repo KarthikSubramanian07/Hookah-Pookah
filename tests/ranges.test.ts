@@ -17,6 +17,8 @@ import {
   topPercentClasses,
   totalCombos,
 } from '../src/engine/ranges.ts'
+import type { VariantId } from '../src/engine/variants.ts'
+import { rangePresets } from '../src/ui/rangePresets.ts'
 
 const size = (text: string, variant: 'holdem' | 'shortdeck' = 'holdem') => parseRange(text, variant).combos.size
 const labels = (text: string) => {
@@ -177,5 +179,21 @@ describe('formatRange', () => {
     expect(classCoverage(combos, parseClassLabel('AKs')!)).toBeCloseTo(1.5 / 4, 12)
     expect(classCoverage(combos, parseClassLabel('AKo')!)).toBe(0)
     expect(formatCards(comboFromKey([...combos.keys()][0]))).toMatch(/^A[hs]K[hs]$/)
+  })
+})
+
+describe('range editor presets', () => {
+  const sizes = (variant: VariantId) =>
+    Object.fromEntries(
+      rangePresets(variant).map(({ label, text }) => {
+        const { combos, issues } = parseRange(text, variant)
+        expect(issues, `${variant} ${label}`).toEqual([])
+        return [label, combos.size]
+      }),
+    )
+
+  it('parse without issues and hold the expected combos in every game with ranges', () => {
+    expect(sizes('holdem')).toMatchObject({ Pairs: 78, Broadway: 190, 'Suited connectors': 24, 'Any two': 1326 })
+    expect(sizes('shortdeck')).toMatchObject({ Pairs: 54, Broadway: 190, 'Suited connectors': 16, 'Any two': 630 })
   })
 })
