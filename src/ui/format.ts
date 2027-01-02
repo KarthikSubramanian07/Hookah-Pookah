@@ -11,10 +11,12 @@ export function decimalsFor(result: Pick<EquityResult, 'method'>, stdErr: number
   return Math.min(3, Math.max(0, Math.ceil(-Math.log10(halfWidth) - 0.3)))
 }
 
-/** 95% interval half-width in percentage points, e.g. "0.1" or "0.02". */
+/** 95% interval half-width in percentage points, e.g. "0.1" or "0.02", rounded up so it never understates the error. */
 export function halfWidthText(stdErr: number): string {
   const halfWidth = Z95 * stdErr * 100
-  return halfWidth.toFixed(halfWidth < 0.1 ? 2 : 1)
+  const digits = halfWidth < 0.1 ? 2 : 1
+  const scale = 10 ** digits
+  return (Math.ceil(halfWidth * scale - 1e-9) / scale).toFixed(digits)
 }
 
 export const pct = (x: number, decimals = 1): string => `${(x * 100).toFixed(decimals)}%`
